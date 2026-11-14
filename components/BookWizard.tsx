@@ -71,6 +71,11 @@ export default function BookWizard({ locale }: { locale: string }) {
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
 
+  // Moving to another step starts at the top of the page, not mid-scroll.
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [step]);
+
   useEffect(() => {
     fetchCatalog().then(({ services, settings }) => {
       setServices(services as Service[]);

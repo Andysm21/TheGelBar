@@ -73,7 +73,7 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
           <p className="eyebrow">About · The Studio</p>
           <h2 className={styles.aboutTitle}>Nails worth the appointment</h2>
           <p className={`lede ${styles.aboutBody}`}>
-            The Gel Bar is run start-to-finish by Mariam Sherif Elgergawy. Every booking is one-on-one in a calm studio
+            The Gel Bar is run start-to-finish by Mariam Sherif Elgergawy, who opened her studio in 2023. Every booking is one-on-one in a calm studio
             — no crowd, no conveyor belt. Just careful prep, precise hand-painted detail, and a finish built to last.
           </p>
           <Link href={`/${locale}/book`} className="btn">
