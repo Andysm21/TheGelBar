@@ -93,9 +93,14 @@ export async function notifyBookingDeclined(b: BookingRecord, reason?: string) {
   await sendEmail({ to: d.clientEmail, ...tpl.clientBookingDeclined(d, reason) });
 }
 
-export async function notifyBookingCancelled(b: BookingRecord, ownerEmail: string | undefined, by: 'client' | 'owner') {
+export async function notifyBookingCancelled(
+  b: BookingRecord,
+  ownerEmail: string | undefined,
+  by: 'client' | 'owner',
+  reason?: string
+) {
   const d = toEmailData(b);
-  const jobs = [sendEmail({ to: d.clientEmail, ...tpl.clientBookingCancelled(d), ics: icsFor(b, 'CANCEL') })];
+  const jobs = [sendEmail({ to: d.clientEmail, ...tpl.clientBookingCancelled(d, reason), ics: icsFor(b, 'CANCEL') })];
   if (by === 'client') jobs.push(sendEmail({ to: ownerEmail || ownerAddress(), ...tpl.ownerBookingCancelled(d) }));
   await Promise.allSettled(jobs);
 }
@@ -123,4 +128,14 @@ export async function notifyTierChanged(
 ) {
   const d = toEmailData(b);
   await sendEmail({ to: d.clientEmail, ...tpl.clientTierChanged(d, change) });
+}
+
+export async function notifySlotChangeRequested(b: BookingRecord, message: string, proposedLabel?: string) {
+  const d = toEmailData(b);
+  await sendEmail({ to: d.clientEmail, ...tpl.clientSlotChangeRequest(d, message, proposedLabel) });
+}
+
+export async function notifySlotChangeAnswered(b: BookingRecord, ownerEmail: string | undefined, accepted: boolean) {
+  const d = toEmailData(b);
+  await sendEmail({ to: ownerEmail || ownerAddress(), ...tpl.ownerSlotChangeAnswered(d, accepted) });
 }

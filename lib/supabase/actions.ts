@@ -27,7 +27,18 @@ import {
   notifyBookingCancelled,
   notifyBookingRescheduled,
   notifyTierChanged,
+  notifySlotChangeRequested,
+  notifySlotChangeAnswered,
 } from '../email/notify';
+
+/** The database refuses overlapping bookings; turn that into a readable message. */
+function throwDb(error: { message?: string } | null | undefined): void {
+  if (!error) return;
+  if (error.message?.includes('SLOT_TAKEN')) {
+    throw new Error('That time is already taken by another booking. Please pick a different time.');
+  }
+  throw error as Error;
+}
 
 async function clientIp() {
   const h = await headers();
@@ -258,7 +269,8 @@ export async function createBooking(input: CreateBookingInput) {
     })
     .select('id')
     .single();
-  if (error) throw error;
+  throwDb(error);
+  if (!booking) throw new Error('Could not create the booking.');
 
   if (addonRows.length > 0) {
     const { error: addonInsertError } = await supabase
@@ -288,9 +300,14 @@ export async function cancelBooking(bookingId: string) {
   if (booking.client_id !== user.id) throw new Error('Not your booking.');
 
   const hoursUntil = (new Date(booking.scheduled_start).getTime() - Date.now()) / 3_600_000;
-  if (hoursUntil <= 24) throw new Error('Too close to the appointment to cancel — contact the studio directly.');
+  // When the studio asked for the change, the client can always answer or cancel.
+  if (hoursUntil <= 24 && booking.status !== 'needs_reschedule')
+    throw new Error('Too close to the appointment to cancel — contact the studio directly.');
 
-  const { error } = await supabase.from('bookings').update({ status: 'cancelled' }).eq('id', bookingId);
+  const { error } = await supabase
+    .from('bookings')
+    .update({ status: 'cancelled', proposed_start: null, owner_change_message: null })
+    .eq('id', bookingId);
   if (error) throw error;
 
   const settings = await getAppSettings();
@@ -304,7 +321,8 @@ export async function requestReschedule(bookingId: string, newDate: string, newT
   if (booking.client_id !== user.id) throw new Error('Not your booking.');
 
   const hoursUntil = (new Date(booking.scheduled_start).getTime() - Date.now()) / 3_600_000;
-  if (hoursUntil <= 24) throw new Error('Too close to the appointment to reschedule yourself — contact the studio.');
+  if (hoursUntil <= 24 && booking.status !== 'needs_reschedule')
+    throw new Error('Too close to the appointment to reschedule yourself — contact the studio.');
 
   const open = await fetchOpenStarts(newDate, booking.total_minutes, bookingId);
   if (!open.includes(newTime)) throw new Error('That time is no longer available. Pick another slot.');
@@ -314,9 +332,15 @@ export async function requestReschedule(bookingId: string, newDate: string, newT
 
   const { error } = await supabase
     .from('bookings')
-    .update({ scheduled_start: newStart.toISOString(), scheduled_end: newEnd.toISOString(), status: 'pending' })
+    .update({
+      scheduled_start: newStart.toISOString(),
+      scheduled_end: newEnd.toISOString(),
+      status: 'pending',
+      proposed_start: null,
+      owner_change_message: null,
+    })
     .eq('id', bookingId);
-  if (error) throw error;
+  throwDb(error);
 
   const settings = await getAppSettings();
   await notifyBookingRescheduled(await getBookingById(bookingId), settings.owner_email, 'client');
@@ -332,7 +356,7 @@ export async function setBookingStatus(
 ) {
   const { supabase } = await requireOwner();
   const { error } = await supabase.from('bookings').update({ status }).eq('id', bookingId);
-  if (error) throw error;
+  throwDb(error);
 
   const booking = await getBookingById(bookingId);
   const settings = await getAppSettings();
@@ -345,10 +369,14 @@ export async function setBookingStatus(
 
 export async function ownerCancelBooking(bookingId: string, reason?: string) {
   const { supabase } = await requireOwner();
-  const { error } = await supabase.from('bookings').update({ status: 'cancelled' }).eq('id', bookingId);
+  const { error } = await supabase
+    .from('bookings')
+    .update({ status: 'cancelled', proposed_start: null, owner_change_message: null })
+    .eq('id', bookingId);
   if (error) throw error;
 
-  await notifyBookingDeclined(await getBookingById(bookingId), reason);
+  const settings = await getAppSettings();
+  await notifyBookingCancelled(await getBookingById(bookingId), settings.owner_email, 'owner', reason?.trim() || undefined);
   revalidateBookingViews(bookingId);
 }
 
@@ -364,12 +392,93 @@ export async function ownerReschedule(bookingId: string, newDate: string, newTim
 
   const { error } = await supabase
     .from('bookings')
-    .update({ scheduled_start: newStart.toISOString(), scheduled_end: newEnd.toISOString() })
+    .update({
+      scheduled_start: newStart.toISOString(),
+      scheduled_end: newEnd.toISOString(),
+      // Moving it yourself settles any open slot-change request.
+      ...(booking.status === 'needs_reschedule'
+        ? { status: 'confirmed', proposed_start: null, owner_change_message: null }
+        : {}),
+    })
     .eq('id', bookingId);
-  if (error) throw error;
+  throwDb(error);
 
   const settings = await getAppSettings();
   await notifyBookingRescheduled(await getBookingById(bookingId), settings.owner_email, 'owner');
+  revalidateBookingViews(bookingId);
+}
+
+/**
+ * The owner needs a confirmed (or pending) booking moved. The client MUST
+ * answer: the booking goes to "pending slot change", keeps holding its old
+ * time, and the client either accepts the proposed time or picks another.
+ */
+export async function ownerRequestSlotChange(
+  bookingId: string,
+  message: string,
+  proposed?: { date: string; time: string }
+) {
+  const { supabase } = await requireOwner();
+  const note = message.trim();
+  if (!note) throw new Error('Write a short message so the client knows why.');
+
+  const booking = await getBookingById(bookingId);
+  if (!['pending', 'confirmed'].includes(booking.status)) {
+    throw new Error('Only pending or confirmed bookings can be sent for a slot change.');
+  }
+
+  let proposedIso: string | null = null;
+  let proposedLabel: string | undefined;
+  if (proposed) {
+    const open = await fetchOpenStarts(proposed.date, booking.total_minutes, bookingId);
+    if (!open.includes(proposed.time)) throw new Error('The time you proposed is not free in the calendar.');
+    const start = cairoToInstant(proposed.date, proposed.time);
+    proposedIso = start.toISOString();
+    proposedLabel = start.toLocaleString('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  const { error } = await supabase
+    .from('bookings')
+    .update({ status: 'needs_reschedule', proposed_start: proposedIso, owner_change_message: note })
+    .eq('id', bookingId);
+  throwDb(error);
+
+  await notifySlotChangeRequested(await getBookingById(bookingId), note, proposedLabel);
+  revalidateBookingViews(bookingId);
+}
+
+/** Client accepts the time the owner proposed: booking is confirmed there. */
+export async function clientAcceptProposedSlot(bookingId: string) {
+  const { supabase, user } = await requireClient();
+  const booking = await getBookingById(bookingId);
+  if (booking.client_id !== user.id) throw new Error('Not your booking.');
+  if (booking.status !== 'needs_reschedule' || !booking.proposed_start) {
+    throw new Error('There is no proposed time to accept.');
+  }
+
+  const newStart = new Date(booking.proposed_start);
+  const date = cairoDate(newStart);
+  const time = `${String(Math.floor(cairoMinutes(newStart) / 60)).padStart(2, '0')}:${String(cairoMinutes(newStart) % 60).padStart(2, '0')}`;
+  const open = await fetchOpenStarts(date, booking.total_minutes, bookingId);
+  if (!open.includes(time)) throw new Error('That time was taken in the meantime. Please choose another time.');
+
+  const newEnd = new Date(newStart.getTime() + booking.total_minutes * 60_000);
+  const { error } = await supabase
+    .from('bookings')
+    .update({
+      scheduled_start: newStart.toISOString(),
+      scheduled_end: newEnd.toISOString(),
+      status: 'confirmed',
+      proposed_start: null,
+      owner_change_message: null,
+    })
+    .eq('id', bookingId);
+  throwDb(error);
+
+  const settings = await getAppSettings();
+  const updated = await getBookingById(bookingId);
+  await notifyBookingConfirmed(updated);
+  await notifySlotChangeAnswered(updated, settings.owner_email, true);
   revalidateBookingViews(bookingId);
 }
 
@@ -417,7 +526,7 @@ export async function changeBookingVariant(bookingId: string, newVariantId: stri
       tier_changed_at: new Date().toISOString(),
     })
     .eq('id', bookingId);
-  if (error) throw error;
+  throwDb(error);
 
   await notifyTierChanged(await getBookingById(bookingId), {
     fromVariant: booking.service_variants?.name_en ?? '',

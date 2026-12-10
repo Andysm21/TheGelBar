@@ -89,7 +89,7 @@ async function accessToken(refreshToken: string) {
   return json.access_token as string;
 }
 
-const LIVE_STATUSES = new Set(['pending', 'confirmed']);
+const LIVE_STATUSES = new Set(['pending', 'confirmed', 'needs_reschedule']);
 
 export type SyncResult =
   | { ok: true; action: 'created' | 'updated' | 'deleted' | 'unchanged' | 'skipped' }
@@ -162,7 +162,7 @@ export async function syncBookingToGoogle(bookingId: string): Promise<SyncResult
 
     const s = b as any;
     const qty = (s.variant_quantity ?? 1) > 1 ? ` ×${s.variant_quantity}` : '';
-    const pending = b.status === 'pending';
+    const pending = b.status !== 'confirmed';
     const event = {
       summary: `${pending ? '[Pending] ' : ''}${s.profiles?.name ?? 'Client'} — ${s.services?.name_en ?? 'Booking'}`,
       description: [

@@ -16,7 +16,7 @@ export const BOOKING_SELECT = `
   id, status, scheduled_start, scheduled_end, total_price_egp, total_minutes,
   is_loyalty_free, health_notes, service_id, variant_id, client_id, variant_quantity,
   amount_paid_egp, payment_note, paid_at,
-  tier_change_note, tier_changed_at, created_at,
+  tier_change_note, tier_changed_at, created_at, proposed_start, owner_change_message,
   services ( name_en, name_ar ),
   service_variants ( id, name_en, name_ar, kind, price_egp, duration_minutes, requires_inspo, is_quantity ),
   booking_addons ( id, quantity, unit_price_egp, unit_duration_minutes, addons ( id, name_en, name_ar ) ),

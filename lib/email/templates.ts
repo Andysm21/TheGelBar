@@ -191,13 +191,14 @@ export function clientBookingRescheduled(d: BookingEmailData, by: 'owner' | 'cli
   };
 }
 
-export function clientBookingCancelled(d: BookingEmailData) {
+export function clientBookingCancelled(d: BookingEmailData, reason?: string) {
   return {
     subject: `Cancelled — ${d.dateLabel}`,
     html: shell(
       'Appointment cancelled',
       'Booking cancelled',
       paragraph(`Hi ${escape(d.clientName)}, your ${escape(d.dateLabel)} appointment has been cancelled.`) +
+        (reason ? paragraph(`<em>${escape(reason)}</em>`) : '') +
         detailsTable(d) +
         paragraph(`Book again any time — it only takes a minute.`),
       { label: 'Book again', url: `${d.siteUrl}/en/book` }
@@ -281,6 +282,39 @@ export function ownerBookingRescheduled(d: BookingEmailData & { clientEmail: str
       paragraph(`<strong>${escape(d.clientName)}</strong> (${escape(d.clientEmail)}) moved their appointment.`) +
         detailsTable(d),
       { label: 'Open calendar', url: `${d.siteUrl}/en/admin/calendar` }
+    ),
+  };
+}
+
+export function clientSlotChangeRequest(d: BookingEmailData, message: string, proposedLabel?: string) {
+  return {
+    subject: `Action needed — please change your ${d.dateLabel} appointment`,
+    html: shell(
+      'We need to change your time',
+      'Please choose a new time',
+      paragraph(`Hi ${escape(d.clientName)}, Mariam needs to change your ${escape(d.dateLabel)} appointment, and she's sorry for the trouble.`) +
+        (message ? paragraph(`<em>${escape(message)}</em>`) : '') +
+        (proposedLabel
+          ? paragraph(`She suggests <strong>${escape(proposedLabel)}</strong>. You can accept it, or pick another time that suits you.`)
+          : paragraph(`Please pick a new time that suits you.`)) +
+        paragraph(`Until you reply your booking stays on hold, so please answer as soon as you can.`),
+      { label: 'Choose my time', url: `${d.siteUrl}/en/bookings` }
+    ),
+  };
+}
+
+export function ownerSlotChangeAnswered(d: BookingEmailData & { clientEmail: string }, accepted: boolean) {
+  return {
+    subject: accepted ? `Slot change accepted — ${d.clientName}` : `New time picked — ${d.clientName}`,
+    html: shell(
+      accepted ? 'Slot change accepted' : 'Client picked a new time',
+      accepted ? 'Your proposed time was accepted' : 'Please review the new time',
+      paragraph(
+        accepted
+          ? `${escape(d.clientName)} accepted your proposed time. The booking is confirmed:`
+          : `${escape(d.clientName)} picked a new time. It is waiting for your confirmation:`
+      ) + detailsTable(d),
+      { label: 'Open bookings', url: `${d.siteUrl}/en/admin/bookings` }
     ),
   };
 }

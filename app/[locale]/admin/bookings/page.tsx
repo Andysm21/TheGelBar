@@ -6,7 +6,7 @@ import styles from './bookings.module.css';
 const GROUPS = [
   { key: 'pending', label: 'Awaiting your reply' },
   { key: 'confirmed', label: 'Confirmed' },
-  { key: 'needs_reschedule', label: 'Needs reschedule' },
+  { key: 'needs_reschedule', label: 'Pending slot change' },
   { key: 'done', label: 'Completed' },
   { key: 'cancelled', label: 'Cancelled' },
   { key: 'declined', label: 'Declined' },

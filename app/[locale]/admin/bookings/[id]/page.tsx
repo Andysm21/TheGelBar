@@ -50,6 +50,14 @@ export default async function AdminBookingDetailPage({ params }: { params: Promi
           <section className={styles.card}>
             <p className="eyebrow">Appointment</p>
             <h2 className={styles.when}>{whenLabel}</h2>
+            {booking.status === 'needs_reschedule' && (
+              <p className={styles.loyalty}>
+                Pending slot change — “{booking.owner_change_message}”
+                {booking.proposed_start
+                  ? ` · proposed ${new Date(booking.proposed_start).toLocaleString('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short' })}`
+                  : ' · client will choose'}
+              </p>
+            )}
             <p className={styles.until}>
               until {end.toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' })} ·{' '}
               {formatDuration(booking.total_minutes)}

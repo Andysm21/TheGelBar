@@ -32,7 +32,9 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
         <Reveal>
           <section className={styles.nextCard}>
             <div>
-              <span className="badge badge-pending">{t('booking.pending')}</span>
+              <span className={`badge ${next.status === 'confirmed' ? 'badge-confirmed' : 'badge-pending'}`}>
+                {next.status === 'confirmed' ? t('booking.confirmed') : next.status === 'needs_reschedule' ? t('booking.needsReschedule') : t('booking.pending')}
+              </span>
               <h2 className={styles.nextService}>{next.services?.name_en ?? 'Service'}</h2>
               <p className={styles.nextWhen}>{new Date(next.scheduled_start).toLocaleString('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short' })}</p>
             </div>

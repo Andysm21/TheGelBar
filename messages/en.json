@@ -59,7 +59,7 @@
     "notesPlaceholder": "Write anything we should know before your appointment...",
     "pending": "Pending confirmation",
     "confirmed": "Confirmed",
-    "needsReschedule": "Reschedule proposed",
+    "needsReschedule": "Pending slot change",
     "declined": "Declined",
     "done": "Completed",
     "reschedule": "Request reschedule",
